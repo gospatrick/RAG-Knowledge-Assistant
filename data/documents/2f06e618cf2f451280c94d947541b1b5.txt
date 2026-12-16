@@ -1,0 +1,4 @@
+
+    Machine Learning allows computers to learn
+    patterns from data without explicit programming.
+    
