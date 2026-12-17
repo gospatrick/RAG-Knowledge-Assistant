@@ -1,3 +1,5 @@
+
+import logging
 from pathlib import Path
 from uuid import uuid4
 
@@ -8,14 +10,14 @@ from app.api.schemas import (
     AnswerResponse,
     SourceResponse
 )
-
-router = APIRouter()
-
-# Reuse initialized components instead of loading the models
-# for every request.
 from app.retrieval.rag_pipeline import RAGPipeline
 from app.generation.answer_generator import AnswerGenerator
 
+logger = logging.getLogger(__name__)
+
+router = APIRouter()
+
+# Reuse initialized components.
 rag = RAGPipeline()
 generator = AnswerGenerator()
 
@@ -23,7 +25,7 @@ UPLOAD_DIR = Path("data/documents")
 UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
 
 ALLOWED_EXTENSIONS = {".pdf", ".txt", ".docx"}
-
+MAX_FILE_SIZE = 10 * 1024 * 1024
 
 
 @router.post("/ingest")
@@ -42,7 +44,7 @@ async def ingest_document(file: UploadFile = File(...)):
     file_path = UPLOAD_DIR / filename
 
     try:
-        content = await file.read()
+        content = await file.read(MAX_FILE_SIZE + 1)
 
         if not content:
             raise HTTPException(
@@ -50,7 +52,7 @@ async def ingest_document(file: UploadFile = File(...)):
                 detail="Uploaded file is empty."
             )
 
-        if len(content) > 10 * 1024 * 1024:
+        if len(content) > MAX_FILE_SIZE:
             raise HTTPException(
                 status_code=413,
                 detail="Maximum file size is 10 MB."
@@ -64,8 +66,6 @@ async def ingest_document(file: UploadFile = File(...)):
         )
 
         if result["duplicate"]:
-            file_path.unlink(missing_ok=True)
-
             return {
                 "message": "This document has already been uploaded.",
                 "filename": original_filename,
@@ -81,15 +81,19 @@ async def ingest_document(file: UploadFile = File(...)):
         }
 
     except HTTPException:
-        file_path.unlink(missing_ok=True)
         raise
 
     except Exception:
-        file_path.unlink(missing_ok=True)
+        logger.exception("Document ingestion failed.")
+
         raise HTTPException(
             status_code=500,
             detail="Document processing failed. Check the server logs."
         )
+
+    finally:
+        file_path.unlink(missing_ok=True)
+        await file.close()
 
 
 @router.post("/ask", response_model=AnswerResponse)
@@ -114,18 +118,25 @@ def ask_question(request: QuestionRequest):
             results
         )
 
-        sources = [
-            SourceResponse(
-                filename=result["metadata"]["filename"]
-            )
-            for result in results
-        ]
+        source_scores = {}
 
-        # Remove duplicate source filenames
-        unique_sources = list({
-            source.filename: source
-            for source in sources
-        }.values())
+        for result in results:
+            filename = result["metadata"]["filename"]
+            similarity = result["similarity"]
+
+            if (
+                filename not in source_scores
+                or similarity > source_scores[filename]
+            ):
+                source_scores[filename] = similarity
+
+        unique_sources = [
+            SourceResponse(
+                filename=filename,
+                similarity=round(similarity, 4)
+            )
+            for filename, similarity in source_scores.items()
+        ]
 
         return AnswerResponse(
             question=question,
@@ -133,8 +144,10 @@ def ask_question(request: QuestionRequest):
             sources=unique_sources
         )
 
-    except Exception as error:
+    except Exception:
+        logger.exception("Question processing failed.")
+
         raise HTTPException(
             status_code=500,
-            detail=f"Question processing failed: {error}"
+            detail="Question processing failed. Check the server logs."
         )

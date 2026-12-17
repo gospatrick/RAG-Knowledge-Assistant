@@ -35,7 +35,7 @@ class VectorStore:
 
         return len(result["ids"]) > 0
 
-    def search(self, query_embedding, top_k=3):
+    def search(self, query_embedding, top_k=3, where=None):
 
         total_documents = self.collection.count()
 
@@ -49,5 +49,6 @@ class VectorStore:
         return self.collection.query(
             query_embeddings=[query_embedding],
             n_results=min(top_k, total_documents),
+            where=where,
             include=["documents", "metadatas", "distances"]
         )

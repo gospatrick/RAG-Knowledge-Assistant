@@ -1,4 +1,6 @@
 
+import re
+
 from app.ingestion.document_loader import load_document
 from app.ingestion.chunker import split_document
 from app.ingestion.embedding_model import EmbeddingModel
@@ -47,7 +49,12 @@ class RAGPipeline:
             "document_id": document_id
         }
 
-    def retrieve(self, question: str, top_k: int = 3):
+    def retrieve(
+        self,
+        question: str,
+        top_k: int = 3,
+        min_similarity: float = 0.60
+    ):
 
         if not question.strip():
             raise ValueError("Question cannot be empty.")
@@ -56,18 +63,51 @@ class RAGPipeline:
             self.embedding_model.generate_query_embedding(question)
         )
 
-        results = self.vector_store.search(
-            query_embedding,
-            top_k=top_k
+        # Detect an explicitly requested week.
+        week_match = re.search(
+            r"\bweek\s+(\d{1,2})\b",
+            question,
+            re.IGNORECASE
         )
+
+        if week_match:
+            requested_week = f"Week {week_match.group(1)}"
+
+            results = self.vector_store.search(
+                query_embedding,
+                top_k=top_k,
+                where={"week": requested_week}
+            )
+
+            effective_threshold = 0.0
+
+        else:
+            results = self.vector_store.search(
+                query_embedding,
+                top_k=top_k
+            )
+
+            effective_threshold = min_similarity
 
         documents = results.get("documents", [[]])[0]
         metadatas = results.get("metadatas", [[]])[0]
+        distances = results.get("distances", [[]])[0]
 
-        return [
-            {
-                "content": content,
-                "metadata": metadata
-            }
-            for content, metadata in zip(documents, metadatas)
-        ]
+        retrieved_chunks = []
+
+        for content, metadata, distance in zip(
+            documents,
+            metadatas,
+            distances
+        ):
+            similarity = 1 - distance
+
+            if similarity >= effective_threshold:
+                retrieved_chunks.append({
+                    "content": content,
+                    "metadata": metadata,
+                    "distance": distance,
+                    "similarity": similarity
+                })
+
+        return retrieved_chunks

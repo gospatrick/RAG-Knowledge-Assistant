@@ -1,0 +1,25 @@
+﻿# Environment and secrets
+.env
+.env.*
+!.env.example
+.streamlit/secrets.toml
+
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Vector databases and evaluation data
+vectorstore/
+vectorstore_eval/
+vectorstore_eval_v2/
+
+# Uploaded documents and runtime files
+data/documents/
+
+# IDE and OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
