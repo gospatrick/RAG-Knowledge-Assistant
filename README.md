@@ -395,9 +395,9 @@ By combining semantic retrieval with generative AI, the application aims to prov
 
 ## 👨‍💻 Author
 
-**Your Name**
+*Gos Patrick 
 
-GitHub: [Your GitHub Profile](https://github.com/your-username)
+GitHub: https://github.com/gospatrick
 
 ---
 
